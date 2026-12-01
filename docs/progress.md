@@ -1956,3 +1956,210 @@ PR #13, in a Linux container with Python 3.12.3 and the pinned requirements:
 - `tests/test_demo_app.py`: the panel is collapsed and last on the welcome
   page, during a hand and after it; a failed verification shows the
   unavailable message, no figures, a log entry, and the game still starts.
+
+**Results (Stage 5E-1; recorded from the PR #14 description and the GitHub
+check runs, completed on 2026-12-01)**
+
+- Python 3.12.3, pinned requirements, genuine model in place:
+  - Full suite: **608 passed, 5 skipped**. The skips are the opt-in
+    real-model tests, which were run separately.
+  - Genuine-model acceptance tests on `2aafc87`: **5 passed**. Startup 37.9 s;
+    AI decisions median 364 ms, p95 433 ms.
+- Freeze guard passed. No change under `src/hybridpoker/`, `results/`,
+  `models/`, `data/` or `scripts/`.
+- Browser check with the genuine model at 1366×768: the table and buttons are
+  unchanged (the lowest betting button still ends at 667 px). The panel is
+  collapsed below the action history.
+- CI (Ubuntu and Windows) passed on `2aafc87`, on `8965f06` (the final wording
+  change: each limitation percentage names its denominator), and on the merge
+  commit `fedd93d`.
+- The genuine-model acceptance tests were not rerun on `8965f06`. That commit
+  changes only the panel's wording.
+
+**Known limitations (Stage 5E-1)**
+
+- The panel's figures appear only while the frozen summary file verifies. An
+  accidental edit to `results/phase4/` hides them, as designed, and fails the
+  freeze guard.
+
+### Next milestone (Phase 5E)
+
+Phase 5E-1 was merged as `fedd93d` (PR #14). GitHub Codespaces then stopped
+being dependable for the presentation (monthly storage allowance exhausted),
+so presentation readiness continues as Phase 5F: hosting on Streamlit
+Community Cloud.
+
+## Phase 5F: Cloud deployment and presentation readiness (in progress)
+
+Goal: the genuine frozen Hybrid ML Agent can be played in a browser from
+Streamlit Community Cloud, without Codespaces or a local installation. This is
+**deployment only**. The 46 frozen files, the model, the evaluation artifacts,
+the tags, the AI's decisions, the gameplay and the explanations are
+unchanged. Branch: `claude/bold-brown-jus3bg`. Guide:
+`docs/phase5f_cloud_deployment.md`.
+
+### Feasibility assessment (2026-12-01, read-only)
+
+- Deployed unchanged, the app would fail with `ModuleNotFoundError`.
+  Community Cloud installs from `requirements.txt` and ignores
+  `pyproject.toml` when one exists, so the project itself (`-e .`) would not
+  be installed. The root `requirements.txt` is a frozen file.
+- Cloud looks for a dependency file next to the entrypoint first. Tested with
+  uv and pip: `-r` paths resolve relative to the file, but `.` resolves
+  relative to the **working directory** (the repository root for a correct
+  install).
+- The `phase4-freeze` release asset is public (21,065,585 bytes), and its
+  SHA-256 equals the frozen hash. Python's standard-library download took
+  1.8 s.
+- Local copy of `main` with the genuine model, pinned to **one CPU core**:
+  - ready to play after 64.0 s (model load 0.1 s, warm-up 59.9 s);
+  - resident memory 314 MB at start and 310–331 MB with 1–5 sessions, below
+    Cloud's documented 690 MB minimum.
+- Every pinned wheel needs glibc 2.28 or older. Cloud documents Debian 11
+  (glibc 2.31).
+- Cloud facts (docs read 2026-12-01):
+  - apps sleep after 12 hours without traffic, and any viewer can wake them;
+  - the Python version is chosen at deployment and cannot be changed later;
+  - Cloud overrides `browser.gatherUsageStats` to true;
+  - no uptime guarantee is stated.
+
+### Stage 5F-1: implementation and local validation (2026-12-01)
+
+**Completed**
+
+- `app/requirements.txt` (new; used only by Community Cloud): `-r ../requirements.txt`
+  and `-e .`, so Cloud installs exactly the frozen pins and the project, the
+  same as the local install command.
+- `src/hybridpoker_demo/model_download.py` (new): an opt-in download of the
+  frozen model from the `phase4-freeze` release.
+- `src/hybridpoker_demo/resources.py`: the download happens only if the file
+  is missing **and** `HYBRIDPOKER_MODEL_DOWNLOAD = "1"` is set (environment or
+  Streamlit secrets). Then the unchanged frozen loader checks the SHA-256
+  again before deserializing.
+- `.streamlit/config.toml`: a comment corrected. Community Cloud sends usage
+  statistics despite `gatherUsageStats = false`. The setting itself is
+  unchanged. Matching notes were added to the README and the local checklist.
+- `docs/phase5f_cloud_deployment.md` (new): deployment, automatic updates,
+  sleep, limits, reboot and recovery, rollback, the local backup, and a
+  presentation-day checklist.
+
+**Engineering decisions**
+
+- **Off by default.** Local installations have no such setting, so they never
+  connect to the network. A test blocks all socket connections and confirms
+  that none is attempted.
+- **Verify before installing, and again before loading.**
+  - The file is streamed into a temporary file in the same folder and hashed
+    on the way in.
+  - It is moved into place with one atomic `os.replace`, only if the size and
+    SHA-256 equal the frozen values.
+  - The expected hash is imported from the frozen code, not retyped, and
+    GitHub's reported digest is not trusted.
+  - A `.joblib` file can run code when it is loaded, so nothing is ever
+    deserialized before verification.
+- **Bounded.** A 30 s timeout per read. The download stops as soon as it
+  exceeds the frozen size. Up to 3 attempts for network errors, 2 s apart. A
+  wrong hash is never retried. Redirects must stay on HTTPS.
+- **One download at a time.** A lock makes concurrent sessions wait for the
+  first download. `st.cache_resource` already shares the loaded model between
+  sessions.
+- **An existing file is never replaced.** A corrupted local file is refused
+  by the loader, exactly as before.
+- **No fallback.** A failed download shows the existing "model file is
+  missing" page. A rejected one shows "does not match the frozen SHA-256".
+  In both cases no agent is created, and the reasons go to the log.
+- Speculative configuration changes were **not** made. In particular,
+  `server.address = "localhost"` stays until a Cloud trial shows whether it
+  matters.
+
+**Tests added**
+
+- `tests/test_demo_model_download.py` (24 tests; fake network):
+  - the fixed source and the frozen hash;
+  - the Cloud dependency file adds nothing but the frozen pins and the
+    project;
+  - verified install with no temporary file left behind;
+  - a wrong hash is rejected and not retried;
+  - an oversized download stops early;
+  - wrong length, truncated, malformed-header and non-HTTPS responses;
+  - retry then success, and giving up after the attempt limit;
+  - an existing file is never overwritten;
+  - 8 concurrent threads produce exactly one download;
+  - the opt-in setting (environment and secrets);
+  - offline by default (sockets blocked);
+  - failed and tampered downloads are never deserialized;
+  - an existing corrupted model is rejected, not replaced;
+  - 6 concurrent loader starts share one download;
+  - an opt-in real-asset test (`HYBRIDPOKER_NETWORK=1`).
+- `tests/test_demo_app.py` (3 AppTests):
+  - a Cloud start downloads once for two browser sessions, and those sessions
+    stay isolated (separate games, agents and trackers; one shared model);
+  - a failed download stops with no fallback and no internal details on
+    screen;
+  - a tampered download is refused with no fallback.
+
+**Local results (Python 3.12.3, pinned requirements)**
+
+- Full suite without the model file (as in CI): **632 passed, 9 skipped**.
+- The repository's environment was installed through `app/requirements.txt`
+  itself, with uv from the repository root.
+- Real download through the app: `streamlit run` with
+  `HYBRIDPOKER_MODEL_DOWNLOAD=1` and no model file downloaded the release
+  asset **once** while 5 sessions loaded at the same time. It took 1.5 s on
+  the first attempt, and the installed file matched `5d4c8235…7b31`.
+- **Decision parity with `main`** (browser test, Playwright):
+  - 5 rehearsal seeds (1, 7, 42, 2026, 918273645), 4 hands each, always
+    Check/Call: 20 hands and 50 AI decisions.
+  - The feature-branch app (downloaded model, all 5 sessions **at the same
+    time**) and an unchanged copy of `main` (same model, sessions one after
+    another) showed **identical** tables, action histories, explanations, EV
+    tables, model predictions, results and profiles.
+  - Seed 1's first hand is the preflop all-in with the low-coverage warning
+    recorded in the Stage 5E-0 verification.
+- Hidden cards: in 56 checks, one at every human turn, the AI seat showed
+  exactly 2 face-down cards and none of the AI's actual cards (computed from
+  the seeds) appeared in the table.
+- Protected paths (`src/hybridpoker/`, `results/`, `data/`, `scripts/`,
+  `requirements.txt`, `pyproject.toml`): no difference from `main`.
+- Full suite with the genuine model in place and every opt-in test enabled
+  (`HYBRIDPOKER_REAL_MODEL=1`, `HYBRIDPOKER_NETWORK=1`): **641 passed, 0
+  skipped**.
+  - The real release asset downloaded and verified in 1.7 s.
+  - Genuine-model acceptance tests (rerun to record their output), 5 passed:
+    - app startup 56.7 s (target < 90 s);
+    - app, 4 hands: 10 AI decisions, median 511 ms, p95 711 ms;
+    - seed 1201: 19 decisions, median 324 ms, p95 554 ms;
+    - seed 1202: 20 decisions, median 439 ms, p95 532 ms;
+    - pinned preflop shove: all-in EV +12.79.
+- Final run on the committed tree without the model file, as in CI: **632
+  passed, 9 skipped, 3 warnings**. The warnings are the existing `fork()`
+  DeprecationWarning from `tests/test_phase4_final.py`, not from Phase 5F.
+
+**Known limitations (Stage 5F-1)**
+
+- Everything above was measured locally. **Nothing has been measured on
+  Community Cloud yet.** Cloud figures are added only after the trial
+  deployment.
+- Two things are undocumented by Cloud, and only the trial deployment will
+  show them:
+  - whether Cloud installs from the repository root (which `-e .` needs);
+  - whether it overrides `server.address = "localhost"`.
+- The local parity test runs the app twice on the same machine. Whether Cloud
+  makes the same decisions is checked separately on the trial deployment.
+- After a hash check, the frozen loader opens the file a second time to
+  deserialize it. This is a theoretical gap: only a process already running on
+  the server could swap the file in between.
+
+### Next milestone (Phase 5F)
+
+1. The owner deploys the feature branch on Community Cloud (Python 3.12,
+   secret `HYBRIDPOKER_MODEL_DOWNLOAD = "1"`).
+2. Validate on the actual deployment:
+   - dependency installation;
+   - model download and SHA-256 check;
+   - cold start, warm-up and decision latency;
+   - complete hands and concurrent sessions;
+   - hidden cards and explanations;
+   - decision parity with the local frozen model on the same 5 seeds.
+3. Record the Cloud results here, then review and merge the PR. Deploy from
+   `main` afterwards.
