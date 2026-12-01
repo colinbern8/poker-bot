@@ -1,0 +1,9 @@
+# Dependency file for Streamlit Community Cloud only (Phase 5F).
+#
+# Community Cloud reads the requirements file next to the entrypoint
+# (app/streamlit_app.py) before the one at the repository root. This file adds
+# nothing new: it uses the exact, frozen pins of ../requirements.txt and
+# installs this project from the repository root, the same as the local
+# command  python -m pip install -r requirements.txt -e .
+-r ../requirements.txt
+-e .
