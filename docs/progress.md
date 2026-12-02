@@ -2163,3 +2163,150 @@ unchanged. Branch: `claude/bold-brown-jus3bg`. Guide:
    - decision parity with the local frozen model on the same 5 seeds.
 3. Record the Cloud results here, then review and merge the PR. Deploy from
    `main` afterwards.
+
+### Stage 5F-2: Community Cloud trial deployment and validation (2026-12-02)
+
+The owner deployed branch `claude/bold-brown-jus3bg` (commit `ddceaa1`) as
+`https://hybridpoker-trial.streamlit.app/`, with Python 3.12 and the secret
+`HYBRIDPOKER_MODEL_DOWNLOAD = "1"`. All figures below were **measured on that
+deployment**, unless they are labelled local or estimate. The
+measurements were taken with `tools/browser_validation/`; its README covers
+its source, dependencies and how to run it.
+
+**Deployment (from the owner's Cloud log)**
+
+- **Dependencies:** installed from `app/requirements.txt` with uv, including
+  `hybridpoker @ file:///mount/src/poker-bot`. That confirms the editable
+  install from the repository root. All 51 pinned packages were installed.
+- **Python:** 3.12.16.
+- **Deviation: pyarrow 24.0.0 instead of 26.0.1.** After our install, Cloud
+  replaced the pinned version, citing a known segfault (apache/arrow#50471). It
+  also upgraded certifi (to 2026.11.20) and pip. These are platform actions,
+  not our configuration.
+- **Model:** `model downloaded and SHA-256 verified in 0.8 s (attempt 1)`.
+  The sidebar reported "SHA-256 verified" and "Model load 0.9 s · warm-up
+  73.0 s".
+- **Build:** cloning to server start took 16 s (13:10:57 → 13:11:13).
+- `server.address = "localhost"` caused no problem: Cloud runs the server on
+  `localhost:8501` behind its own proxy. No configuration change was needed.
+
+**Decision parity, explanations, complete hands, hidden cards**
+
+Three browser runs, each covering 5 rehearsal seeds (1, 7, 42, 2026,
+918273645), with 4 complete hands per seed and the human always playing
+Check/Call:
+- local reference: unchanged `main` (`fedd93d`) with the genuine model, run
+  locally with sessions one after another;
+- Cloud, sessions one after another;
+- Cloud, all **5 sessions at the same time**.
+
+| Seed | Fingerprint of the recorded play (identical in all three runs) |
+|---|---|
+| 1 | `88be668ef4100a57cdbd6c5e8d4273473de6dfc28834b99ca11cef8d7c931567` |
+| 7 | `18f2bb408e1a202c64cd073c9fe0c14911cf695e528885c890b81cdcdbb4ba24` |
+| 42 | `93d44e486b28066f0a7a21a097299889529e865565c5e3035859296db64296b0` |
+| 2026 | `6a741df07e94f8a79d486a03527685f3c823c271a00298e046463133953c8b72` |
+| 918273645 | `48c74664dc476804671a9e558d4ecc954b05b6d8414c85791a8918d41d41c8ac` |
+
+- Each run covers 20 complete hands and 50 AI decisions. The recorded tables,
+  action histories, explanations, EV tables, model predictions, results and
+  opponent profiles were **identical** across all three runs.
+- Seed 1's first hand is the preflop all-in with the low-coverage warning
+  (EV +12.8 chips), as in the Stage 5E-0 genuine-model verification.
+- **Hidden cards:** in 56 checks per run (168 in total), one at every human
+  turn, the AI seat showed exactly 2 face-down cards. Neither of the AI's real
+  cards (computed from the seeds) appeared in the table, so there were 0
+  violations.
+- **Session isolation:**
+  - The concurrent run gave the same play as the sequential runs, so no
+    session's play was affected by the others.
+  - All sessions reported the same server start (warm-up 73.0 s). That means
+    they shared one loaded model, with no restart and no second download.
+  - The owner's log shows a single download line.
+
+**pyarrow 24.0.0 (local check of Cloud's substitution)**
+
+- pandas 3.1.1 stores strings as `ArrowStringArray`, so pyarrow is indirectly
+  part of the feature pipeline.
+- Locally, in an environment identical except for pyarrow 24.0.0, with the
+  genuine model and every opt-in test: **641 passed**.
+  - Acceptance tests: startup 44.0 s; AI decisions p95 336–590 ms.
+  - The pinned preflop shove is unchanged (all-in EV +12.79).
+- Together with the identical Cloud play, there is no evidence that the
+  substitution changes any decision. The evidence covers the validated seeds
+  and tests, not every possible state.
+
+**Performance on Community Cloud (measured)**
+
+| Measurement | Result |
+|---|---|
+| AI decision time, one session at a time (server-reported, 50 decisions) | median 0.73 s, p95 0.84 s, max 0.90 s |
+| AI decision time, 5 sessions at once (server-reported, 50 decisions) | median 1.25 s, p95 2.51 s, max 2.99 s |
+| Click to next state, browser, one session (56 clicks) | median 1.43 s, p95 1.75 s, max 1.88 s |
+| Click to next state, browser, 5 sessions at once (56 clicks) | median 1.57 s, p95 3.99 s, max 4.39 s |
+| Page ready, app already warm | 10.9–14.3 s |
+| Model download and verification, load, warm-up | 0.8 s; 0.9 s (including the download); 73.0 s |
+
+For comparison, the local reference (4 cores, sessions one after another):
+AI decisions median 0.42 s, p95 0.56 s, and warm-up 44.6 s.
+
+**Not measured, or not measurable**
+
+- **A true cold start** (after a reboot or after sleep) was not timed,
+  because the app was already warm when validation began. **Estimate:** about
+  75 s until the page is playable (0.9 s load including download, plus 73.0 s
+  warm-up, plus page load). The owner could reboot the app to measure it.
+- **Waking from sleep** needs 12 hours without traffic, so it was not tested.
+- **Memory use** on Cloud is not visible to the app owner or the browser.
+  Locally it was 310–331 MB.
+- The browser's click-to-next-state includes the network between this
+  container and Cloud, so it may differ in a classroom.
+
+**Validation tool (new; not a project dependency)**
+
+- `tools/browser_validation/`:
+  - `validate.js` plays the scenarios with Playwright;
+  - `ai_cards.py` writes the hidden-card reference;
+  - `compare.py` reports parity, per-seed fingerprints and timings;
+  - `package.json` and `package-lock.json` pin Playwright 1.63.0 for this
+    folder only;
+  - the README has the run instructions.
+- Node and Playwright are not in `requirements.txt` or `pyproject.toml`, and
+  the app, CI and pytest do not use them.
+- A clean `npm ci` from the lockfile was tested, followed by a run against
+  the Cloud app.
+- `tests/test_browser_validation_tool.py` (4 tests):
+  - the hidden-card reference equals the AI seat of each dealt hand;
+  - `compare.py` passes identical play and fails on a different decision or a
+    leaked card.
+
+**Tests (Stage 5F-2, local, Python 3.12.3, final tree without the model file, as in CI)**
+
+- Full suite: **636 passed, 9 skipped, 3 warnings**: the 632 earlier tests
+  plus the 4 new tool tests. The warnings are the existing `fork()`
+  DeprecationWarning in `tests/test_phase4_final.py`.
+- The freeze guard passed. No difference from `main` under
+  `src/hybridpoker/`, `results/`, `data/`, `scripts/`, `requirements.txt` or
+  `pyproject.toml`.
+
+**Known limitations (Stage 5F-2)**
+
+- Parity covers 5 seeds × 4 hands with one human policy (always Check/Call).
+  Other actions are covered by the AppTests, not on Cloud.
+- With 5 people playing at once, the 95th percentile of AI decision time
+  (2.51 s) exceeds the project's 2 s target. With one player it is 0.84 s.
+- Community Cloud may change its limits, its Python patch version or its
+  package substitutions without notice. Rerun the validation before the
+  presentation.
+
+### Next milestone (Phase 5F)
+
+1. Owner review of PR #15, then merge after explicit approval.
+2. After merging: deploy from `main` (Python 3.12, the same secret). Delete
+   the trial app, or keep it until the `main` app is validated. Rerun
+   `tools/browser_validation` against the `main` app.
+3. Presentation readiness (`docs/phase5f_cloud_deployment.md`):
+   - check from the university network;
+   - prepare the local offline backup;
+   - pre-warm the app on the day;
+   - push nothing to `main` from December 6 to 9.

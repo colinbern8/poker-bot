@@ -75,17 +75,46 @@ The repository is public, so the app is public. Anyone with the link can play.
 - Once warm, the model and equity tables stay in memory for every visitor
   until the next restart.
 
-| Measurement | Local, 1 CPU core (feasibility test, 2026-12-01) | Community Cloud (Step 3) |
+| Measurement | Local, 1 CPU core (feasibility test, 2026-12-01) | Community Cloud trial (measured 2026-12-02) |
 |---|---|---|
-| Model download and SHA-256 check | 1.8 s | pending |
-| Model load | 0.1 s | pending |
-| Warm-up | 59.9 s | pending |
-| Page ready to play (cold start) | 64.0 s | pending |
-| Memory (resident) | 314 MB at start, 310–331 MB with 1–5 sessions | pending |
+| Build: clone and install dependencies | about 46 s (pip install) | **16 s** (log 13:10:57 → server up 13:11:13) |
+| Model download and SHA-256 check | 1.8 s | **0.8 s** (app log) |
+| Model load, including the download | 0.1 s (no download) | **0.9 s** (sidebar) |
+| Warm-up | 59.9 s | **73.0 s** (sidebar) |
+| Page ready to play, cold start | 64.0 s | *not measured directly*. **Estimate:** about 75 s (0.9 s + 73.0 s, plus page load) |
+| Page ready, app already warm | — | **10.9–14.3 s** (browser, including Cloud's page frame) |
+| AI decision time, one session at a time | — | **median 0.73 s, p95 0.84 s, max 0.90 s** (50 decisions, server-reported) |
+| AI decision time, 5 sessions at once | — | **median 1.25 s, p95 2.51 s, max 2.99 s** (50 decisions, server-reported) |
+| Click to next state (browser), one session | — | **median 1.43 s, p95 1.75 s** |
+| Memory (resident) | 314 MB at start, 310–331 MB with 1–5 sessions | *not measurable*: Community Cloud does not show it |
 
 Local figures are from a disposable copy of `main` with the genuine model,
-pinned to one CPU core. Cloud figures will be added only after they are
-measured on the actual deployment.
+pinned to one CPU core. The Cloud figures were measured on the trial
+deployment of the Phase 5F branch with `tools/browser_validation/`. A true
+cold start (after a reboot or after sleep) was not timed; the estimate adds
+its measured parts.
+
+**For the presentation:** with one player, AI moves on Cloud took under 1 s.
+With 5 people playing at once, the 95th percentile rose to 2.5 s, above the
+project's 2 s target. If the audience plays along, expect slower moves.
+
+## What Community Cloud did differently (observed in the trial)
+
+- **Python 3.12.16** (local: 3.12.3).
+- **pyarrow 24.0.0 instead of the pinned 26.0.1.** After installing our pins,
+  Cloud replaced pyarrow, citing a known segfault (apache/arrow#50471).
+  - pandas 3 uses pyarrow for its string columns, so this was checked
+    directly. The genuine-model suite and acceptance tests pass locally under
+    pyarrow 24.0.0.
+  - The Cloud app's decisions are identical to local `main` on every
+    validated seed.
+- **certifi 2026.11.20** (pinned: 2026.10.23), and newer pip. These are
+  platform updates and do not affect the app's decisions.
+- A warning that several dependency files exist. Cloud used
+  `app/requirements.txt` as intended.
+- `server.address = "localhost"` is harmless. Cloud runs the server on
+  `localhost:8501` behind its own proxy, so no configuration change was
+  needed.
 
 ## Known resource limits
 
