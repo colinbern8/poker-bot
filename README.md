@@ -288,8 +288,9 @@ rehearsal seed.
 
 Before presenting, work through [`docs/phase5_demo_checklist.md`](docs/phase5_demo_checklist.md).
 
-**Hosted on Streamlit Community Cloud (Phase 5F).** The same app can run in
-the browser from Community Cloud: it installs from `app/requirements.txt` (the
+**Hosted on Streamlit Community Cloud (Phase 5F):
+https://hybridpoker-ai.streamlit.app/** (deployed from `main`). The same app
+runs in the browser from Community Cloud: it installs from `app/requirements.txt` (the
 frozen pins) and, only there, downloads the frozen model from the
 `phase4-freeze` release and verifies its SHA-256 before loading it. Local runs
 never download anything. Note that Community Cloud sends Streamlit's usage

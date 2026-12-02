@@ -1989,7 +1989,7 @@ being dependable for the presentation (monthly storage allowance exhausted),
 so presentation readiness continues as Phase 5F: hosting on Streamlit
 Community Cloud.
 
-## Phase 5F: Cloud deployment and presentation readiness (in progress)
+## Phase 5F: Cloud deployment and presentation readiness (completed 2026-12-02)
 
 Goal: the genuine frozen Hybrid ML Agent can be played in a browser from
 Streamlit Community Cloud, without Codespaces or a local installation. This is
@@ -2310,3 +2310,143 @@ AI decisions median 0.42 s, p95 0.56 s, and warm-up 44.6 s.
    - prepare the local offline backup;
    - pre-warm the app on the day;
    - push nothing to `main` from December 6 to 9.
+
+### Stage 5F-3: production deployment and final acceptance (2026-12-02)
+
+**Merge**
+
+- Before merging PR #15, the following were confirmed:
+  - no conflicts, and `main` unchanged since the branch;
+  - all 4 CI checks passed on head `af254c7`;
+  - the freeze guard and research-panel tests passed (23);
+  - `check_manifest` reported 0 problems across the 46 frozen files;
+  - the model hash and the release asset digest were unchanged;
+  - `phase4-freeze` still points to `d50af2b`;
+  - no difference under the protected paths.
+- Merged as **`f9d9b6c`**. CI on `main` passed on Ubuntu and Windows.
+
+**Production deployment**
+
+- **https://hybridpoker-ai.streamlit.app/**: branch `main`, commit
+  `f9d9b6c`, Python 3.12.16, secret `HYBRIDPOKER_MODEL_DOWNLOAD = "1"`.
+- **Provisioning delay (operational limitation; cause not confirmed).**
+  - The first production deployment stayed at infrastructure provisioning:
+    its log stopped before cloning. One reboot and one delete-and-recreate
+    did not help.
+  - At the same time, the trial app built normally from an identical file
+    tree (`main` and the trial branch were both `f9d9b6c`, tree `34f727c`).
+  - The production app later started normally. streamlitstatus.com reported
+    no incident.
+  - No root cause is claimed. The deployment guide records how to respond.
+- The trial app was deleted by the owner after production was running.
+- **Log (owner):**
+  - clone to server start in 26 s (14:42:28 → 14:42:54);
+  - all 51 pins installed from `app/requirements.txt`, including
+    `hybridpoker` from the repository;
+  - `model downloaded and SHA-256 verified in 0.8 s (attempt 1)`.
+- **Substitutions:** the same as on the trial (pyarrow 26.0.1 → 24.0.0,
+  certifi 2026.11.20, pip 26.3, rich). There were no new ones.
+
+**Production acceptance (measured on production with
+`tools/browser_validation/`)**
+
+- **Decision and explanation parity:** three runs of 5 rehearsal seeds × 4
+  complete hands (20 hands and 50 AI decisions each):
+  - one session at a time;
+  - all 5 sessions at once;
+  - one session at a time again, after the reboot below, in a fresh
+    container with a fresh model download.
+
+  Every run is **identical** to the local `main` reference, and every seed's
+  fingerprint equals the Stage 5F-2 value.
+- **Hidden cards:** 168 checks across the three runs, 0 violations.
+- **Session isolation:** the concurrent run gave the same play as the
+  sequential runs, and all sessions shared one server start.
+- **Latency** (server-reported AI decision time, 50 decisions each):
+  - one session: median 0.84 s, p95 1.02 s, max 1.09 s;
+  - after the reboot: median 0.88 s, p95 1.27 s;
+  - 5 sessions at once: median 1.44 s, **p95 3.33 s**, max 3.54 s. This is
+    an accepted hosting limitation (the trial measured 2.51 s).
+- **Controlled cold start:** the owner rebooted from the app list, and
+  `cold_start.js` was the first visitor. It was not flagged as already warm.
+  - server down 34 s (15:05:44 → 15:06:19 UTC);
+  - first visit to playable 147.9 s;
+  - **reboot to playable 182 s (about 3 minutes)**;
+  - the sidebar: model load including the download 1.4 s, warm-up 129.2 s.
+  - The Stage 5F-2 estimate of about 75 s was too low. Warm-up varied from
+    73 s to 129 s across Cloud starts of identical code.
+- **Still not measured:** waking from sleep (needs 12 hours without
+  traffic); memory use on Cloud (not exposed).
+
+**Offline backup (verified in this container, 2026-12-02)**
+
+- The model was downloaded with `curl` from the release URL. The documented
+  `gh release download` could not be checked here, because this environment
+  blocks GitHub's GraphQL API. The guide therefore gives `curl` and the
+  browser instead.
+- `restore_phase4_model.py --from` verified it into a clean copy of `main`.
+- In a network namespace with **no network interfaces**, the 5 genuine-model
+  acceptance tests passed: startup 40.4 s, AI decisions p95 393–495 ms, and
+  the pinned shove EV +12.79.
+
+**Tool changes (no application code changed)**
+
+- `validate.js` now waits for the sidebar caption before reading it; one run
+  had recorded `None`.
+- `compare.py` no longer crashes on a missing server timing. Parity results
+  were unaffected, and a regression test was added (5 tool tests).
+- `cold_start.js` (new) is the reboot watcher used above.
+
+**Documentation**
+
+- `docs/phase5f_cloud_deployment.md`:
+  - the production section;
+  - measured trial and production columns, and the measured cold start;
+  - the provisioning delay;
+  - the verified backup commands;
+  - the release freeze;
+  - the final presentation-day checklist.
+- README: the production URL.
+- `phase5_demo_checklist.md`: where to download the model.
+
+### Phase 5F summary: what kind of evidence each figure is
+
+| Kind | Where | Examples |
+|---|---|---|
+| **Simulated research results** (the research question) | `results/phase4/` (frozen) | +84.8 bb/100 versus the statistical baseline, 95% CI [+51.6, +117.9], over 64,000 simulated hands. Unchanged by Phase 5F |
+| **Local measurements** (this container or a disposable copy) | Stages 5F-1, 5F-2, 5F-3 | Test suites; feasibility at 1 core (64.0 s to playable, 310–331 MB); offline acceptance (startup 40.4 s) |
+| **Production measurements** (Community Cloud) | Stages 5F-2 (trial) and 5F-3 (production) | Parity on 5 seeds; hidden-card checks on Cloud: 112 (trial, 2 runs) and 168 (production, 3 runs), 0 violations; decision p95 1.02 s (1 session) and 3.33 s (5 sessions); cold start 182 s |
+
+### Known limitations at the end of Phase 5F
+
+- The parity evidence covers 5 seeds × 4 hands with one human policy (always
+  Check/Call). Other actions are covered by the AppTests.
+- Community Cloud substitutes pyarrow 24.0.0. There is no evidence of any
+  effect on decisions within the tested seeds and tests.
+- With 5 simultaneous players, the 95th percentile of AI decision time is
+  3.33 s, over the 2 s target (accepted).
+- A cold start takes about 3 minutes. Waking from sleep and memory use are
+  not measured.
+- There is no uptime guarantee. The provisioning delay was seen once, with
+  no known cause.
+- Community Cloud sends Streamlit's usage statistics (local runs do not).
+
+### Presentation release freeze (from 2026-12-02)
+
+- The accepted state is `main` at `f9d9b6c`, deployed at
+  https://hybridpoker-ai.streamlit.app/. This documentation PR is the only
+  planned change.
+- Until after the presentation (December 7–9), only fixes for critical bugs
+  that would stop the demonstration are considered. Each needs owner
+  approval, a pull request, the full suite and CI, and the browser validation
+  rerun.
+- No pushes to `main` from December 6 to 9.
+- The tag `presentation-2026-12` is created only after owner approval, on
+  the merge commit of this documentation PR.
+- The presentation-day checklist is in `docs/phase5f_cloud_deployment.md`.
+
+### Next milestone
+
+The presentation (December 7–9, 2026): follow the final checklist. After the
+presentation, the freeze ends. Future work toward 6-max No-Limit Hold'em
+starts from the tagged state.
