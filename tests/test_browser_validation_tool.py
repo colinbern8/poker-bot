@@ -58,3 +58,18 @@ def test_compare_passes_only_identical_play_without_violations(tmp_path, monkeyp
     other.write_text(json.dumps(candidate), encoding="utf-8")
     monkeypatch.setattr("sys.argv", ["compare.py", str(reference), str(other)])
     assert load("compare").main() == expected
+
+
+def test_compare_tolerates_a_missing_server_timing(tmp_path, monkeypatch) -> None:
+    """Regression: a sidebar read before its caption was drawn records None; the comparison must still run."""
+    reference, other = tmp_path / "reference.json", tmp_path / "candidate.json"
+    reference.write_text(json.dumps(run([{"table": "t", "blocks": ["AI calls"]}])), encoding="utf-8")
+    candidate = run([{"table": "t", "blocks": ["AI calls"]}])
+    second = dict(candidate["results"][0], seed=2, server_timings=None)
+    candidate["results"].append(second)
+    reference_data = json.loads(reference.read_text(encoding="utf-8"))
+    reference_data["results"].append(dict(reference_data["results"][0], seed=2))
+    reference.write_text(json.dumps(reference_data), encoding="utf-8")
+    other.write_text(json.dumps(candidate), encoding="utf-8")
+    monkeypatch.setattr("sys.argv", ["compare.py", str(reference), str(other)])
+    assert load("compare").main() == 0

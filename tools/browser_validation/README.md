@@ -22,6 +22,7 @@ only in this folder's `package.json` and `package-lock.json`.
 |---|---|
 | `validate.js` | Plays the scenarios in Chromium (Playwright) and writes a JSON record |
 | `ai_cards.py` | Writes the hidden-card reference: the AI's cards for each seed and hand, computed exactly as the demo deals them |
+| `cold_start.js` | Measures a true cold start: polls Cloud's health endpoint, detects a reboot, then opens the app as the first visitor and times it until playable |
 | `compare.py` | Compares two records. Exit code 0 only if every seed's play is identical and there are no hidden-card violations. Prints a per-seed fingerprint and timing statistics |
 | `package.json`, `package-lock.json` | Pin Playwright 1.63.0 for this tool |
 
@@ -108,12 +109,33 @@ Run outputs go to `out/`, which git ignores. In a network that requires an
 HTTPS proxy, `validate.js` uses `HTTPS_PROXY` for remote URLs. Elsewhere it
 connects directly.
 
+## Measuring a cold start
+
+Start the watcher **before** the owner reboots the app. The owner reboots
+from the app list at share.streamlit.io (**⋮ → Reboot**) and then must
+**not** open the app page:
+
+```bash
+NODE_USE_ENV_PROXY=1 node tools/browser_validation/cold_start.js https://hybridpoker-ai.streamlit.app/ tools/browser_validation/out/cold_start.json 120
+```
+
+- The health endpoint opens no Streamlit session, so polling does not load
+  the model.
+- When the server comes back, the watcher becomes the first visitor and
+  records:
+  - how long the server was down;
+  - the time from the first visit to playable;
+  - the server's model-load and warm-up times.
+- A run that was playable in under 20 s is flagged as probably already warm.
+- `NODE_USE_ENV_PROXY=1` is needed only behind an HTTPS proxy, because
+  Node's `fetch` ignores `HTTPS_PROXY` otherwise.
+
 ## Reading the results
 
 - `PARITY: IDENTICAL, no hidden-card violations` means every seed's recorded
   play matched exactly.
 - The per-seed fingerprints can be checked against those in
-  `docs/progress.md` (Stage 5F-2). They are valid for the default seeds and
+  `docs/progress.md` (Stages 5F-2 and 5F-3). They are valid for the default seeds and
   hands, the Check/Call policy, and this version of the screen text.
 - Server-reported AI decision time is measured by the app itself, so it does
   not include network delay. Click-to-next-state also includes the network

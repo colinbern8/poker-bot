@@ -24,7 +24,10 @@ Tick every box. Commands run from the repository folder.
 
 ## 2. Restore the verified frozen model
 
-The model file (about 21 MB) is not in git. Copy it in with a hash check:
+The model file (about 21 MB) is not in git. Download it once from the
+`phase4-freeze` release (command in
+[`phase5f_cloud_deployment.md`](phase5f_cloud_deployment.md#local-offline-backup)),
+then copy it in with a hash check:
 
 ```bash
 python scripts/restore_phase4_model.py --from /path/to/random_forest_logloss_B.joblib
