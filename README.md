@@ -288,6 +288,14 @@ rehearsal seed.
 
 Before presenting, work through [`docs/phase5_demo_checklist.md`](docs/phase5_demo_checklist.md).
 
+**Hosted on Streamlit Community Cloud (Phase 5F).** The same app can run in
+the browser from Community Cloud: it installs from `app/requirements.txt` (the
+frozen pins) and, only there, downloads the frozen model from the
+`phase4-freeze` release and verifies its SHA-256 before loading it. Local runs
+never download anything. Note that Community Cloud sends Streamlit's usage
+statistics regardless of `.streamlit/config.toml`. Deployment, sleep, reboot
+and rollback: [`docs/phase5f_cloud_deployment.md`](docs/phase5f_cloud_deployment.md).
+
 ## Updating dependencies
 
 Only change dependency versions deliberately, because a new version can change

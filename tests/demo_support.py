@@ -9,9 +9,11 @@ them exactly.
 from __future__ import annotations
 
 import dataclasses
+import io
 import math
 import random
 import statistics
+import time
 
 import numpy as np
 
@@ -234,3 +236,52 @@ def latency_report(seconds: list[float], label: str) -> str:
 def startup_report(seconds: float, label: str) -> str:
     status = "met" if seconds < STARTUP_TARGET_SECONDS else "NOT met (a target, not a test failure)"
     return f"{label}: {seconds:.1f} s; target < {STARTUP_TARGET_SECONDS:.0f} s: {status}"
+
+
+# --- Phase 5F: a fake network for the model download -----------------------------------------------
+
+
+class FakeResponse:
+    """Enough of an HTTP response for the downloader: read, geturl, headers, context manager."""
+
+    def __init__(self, body: bytes, url: str = "https://release-assets.githubusercontent.com/asset",
+                 length: int | None | str = "auto") -> None:
+        self._body = io.BytesIO(body)
+        self._url = url
+        self.headers = {} if length is None else {"Content-Length": str(len(body) if length == "auto" else length)}
+        self.bytes_read = 0
+
+    def read(self, n: int) -> bytes:
+        chunk = self._body.read(n)
+        self.bytes_read += len(chunk)
+        return chunk
+
+    def geturl(self) -> str:
+        return self._url
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc) -> None:
+        return None
+
+
+class FakeOpener:
+    """Returns the scripted outcomes in order (a response, or an exception to raise); records each call."""
+
+    def __init__(self, *outcomes, delay: float = 0.0) -> None:
+        self.outcomes = list(outcomes)
+        self.calls: list[tuple[str, float]] = []
+        self.responses: list[FakeResponse] = []
+        self.delay = delay
+
+    def __call__(self, url: str, timeout: float):
+        self.calls.append((url, timeout))
+        if self.delay:
+            time.sleep(self.delay)
+        outcome = self.outcomes.pop(0) if len(self.outcomes) > 1 else self.outcomes[0]
+        if isinstance(outcome, BaseException):
+            raise outcome
+        response = outcome() if callable(outcome) else outcome
+        self.responses.append(response)
+        return response

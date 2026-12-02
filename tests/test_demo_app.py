@@ -16,22 +16,26 @@ opt-in acceptance test in ``tests/acceptance/``.
 
 from __future__ import annotations
 
+import functools
+import hashlib
 import logging
 import re
 import sys
 from pathlib import Path
 
+import joblib
 import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
-from demo_support import SAMPLES, AllLowCoverageEV, ScriptedAggressorEV, ShoveEV
+from demo_support import SAMPLES, AllLowCoverageEV, FakeOpener, FakeResponse, ScriptedAggressorEV, ShoveEV
 from hybridpoker.actions import RAISE_CATEGORIES, ActionCategory
 from hybridpoker.agents.ev_agent import EVAgent, MLResponseModel
-from hybridpoker.opponent_predictor import ModelHashMismatch, OpponentPredictor
+from hybridpoker.opponent_predictor import PHASE4_MODEL_PATH, ModelHashMismatch, OpponentPredictor
 from hybridpoker.simulator import shuffled_deck
 from hybridpoker.state_coverage import COVERAGE_PATH, load_coverage
 from hybridpoker_demo import presentation as ui
+from hybridpoker_demo import model_download
 from hybridpoker_demo import research_results as research
 from hybridpoker_demo import resources
 from hybridpoker_demo.controller import CompletedHand, HumanTurn
@@ -39,6 +43,7 @@ from hybridpoker_demo.seeds import hand_setup
 
 APP = Path(__file__).resolve().parents[1] / "app" / "streamlit_app.py"
 TIMEOUT = 120
+REAL_LOAD_MODEL = resources.load_frozen_ml_model  # saved before the fixture replaces it
 REHEARSAL_SEED = 918273645  # distinctive, so a leak of it into the page would be noticed
 
 
@@ -621,3 +626,70 @@ def test_missing_or_invalid_model_stops_with_instructions_and_no_fallback(app, e
     assert len(at.button) == 0           # no way to start a game
     assert at.session_state["game"] is None
     assert not app.agents                # no agent of any kind was created (no silent fallback)
+
+
+# --- Phase 5F: the Streamlit Community Cloud start-up (model downloaded at start) ----------------------
+
+
+@pytest.fixture
+def cloud_app(app, tiny_bundle, tmp_path):
+    """The page with the **real** loader, download requested, and a fake release serving the test model.
+
+    The model file goes to a temporary folder (never the repository), and the
+    frozen hash is replaced by the test model's hash in the loader only.
+    """
+    joblib_path = tmp_path / "tiny.joblib"
+    joblib.dump(tiny_bundle, joblib_path)
+    body = joblib_path.read_bytes()
+    digest = hashlib.sha256(body).hexdigest()
+    opener = FakeOpener(lambda: FakeResponse(body))
+    root = tmp_path / "deployment"
+    mp = app.monkeypatch
+    mp.setenv(model_download.DOWNLOAD_SETTING, "1")
+    mp.setattr(resources, "FROZEN_MODEL_SHA256", digest)
+    mp.setattr(model_download, "download_model", functools.partial(
+        model_download.download_model, sha256=digest, size=len(body), opener=opener, sleep=lambda s: None))
+    mp.setattr(resources, "load_frozen_ml_model", lambda root_=None: REAL_LOAD_MODEL(root))
+    app.opener, app.model_file = opener, root / PHASE4_MODEL_PATH
+    return app
+
+
+def test_cloud_start_downloads_once_and_sessions_stay_isolated(cloud_app) -> None:
+    one = cloud_app()
+    assert not one.exception and cloud_app.model_file.is_file()
+    assert "SHA-256 verified" in page(one) and "start-match" in [b.key for b in one.button]
+    two = cloud_app()  # a second browser session: the shared model is reused, nothing is downloaded again
+    assert len(cloud_app.opener.calls) == 1
+    start(one)
+    start(two)
+    g1, g2 = game(one), game(two)
+    assert g1 is not g2 and g1._ai is not g2._ai and g1._ai.tracker is not g2._ai.tracker
+    assert g1._ai.response_model is g2._ai.response_model  # one shared, read-only model
+    play_hand(one)
+    assert g1.scoreboard.hands_completed == 1
+    assert g2.scoreboard.hands_completed == 0 and g2._ai.tracker.observed_rows() == 0
+
+
+def test_cloud_download_failure_stops_with_no_fallback(cloud_app, caplog) -> None:
+    caplog.set_level(logging.INFO, logger="hybridpoker.demo")
+    cloud_app.opener.outcomes = [OSError("network down")]
+    at = cloud_app()
+    assert not at.exception
+    assert any("frozen model file is missing" in e.value for e in at.error)
+    assert "network down" not in page(at) and "OSError" not in page(at)  # details only in the log
+    assert "attempt 3 of 3 failed: OSError: network down" in caplog.text
+    assert len(at.button) == 0 and at.session_state["game"] is None and not cloud_app.agents
+    assert not cloud_app.model_file.exists()
+
+
+def test_cloud_tampered_download_is_refused_with_no_fallback(cloud_app) -> None:
+    cloud_app.opener.outcomes = [lambda: FakeResponse(b"not the model")]
+    model_download_size = len(b"not the model")
+    cloud_app.monkeypatch.setattr(model_download, "download_model", functools.partial(
+        model_download.download_model.func, sha256=resources.FROZEN_MODEL_SHA256, size=model_download_size,
+        opener=cloud_app.opener, sleep=lambda s: None))
+    at = cloud_app()
+    assert not at.exception
+    assert any("does not match the frozen SHA-256" in e.value for e in at.error)
+    assert len(at.button) == 0 and at.session_state["game"] is None and not cloud_app.agents
+    assert not cloud_app.model_file.exists()

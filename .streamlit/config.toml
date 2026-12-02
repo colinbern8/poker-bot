@@ -10,7 +10,9 @@ port = 8501
 headless = true
 
 [browser]
-# Do not send usage statistics: the demo must work offline and send nothing out.
+# Do not send usage statistics when the demo runs locally (it works offline).
+# Note: Streamlit Community Cloud overrides this setting to true for apps it
+# hosts, so a Cloud deployment does send Streamlit's usage statistics.
 gatherUsageStats = false
 
 [client]

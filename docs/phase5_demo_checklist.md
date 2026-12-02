@@ -72,6 +72,8 @@ streamlit run app/streamlit_app.py
 Then open **http://localhost:8501** in the browser. The demo listens only on
 this computer, never asks for an email, and sends no usage statistics (see
 `.streamlit/config.toml`).
+(A Streamlit Community Cloud deployment does send Streamlit's usage statistics;
+see [`phase5f_cloud_deployment.md`](phase5f_cloud_deployment.md).)
 
 - [ ] The loading spinner appears, then the welcome page.
 - [ ] The sidebar shows "SHA-256 verified" and the load and warm-up times.

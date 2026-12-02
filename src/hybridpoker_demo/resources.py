@@ -5,6 +5,10 @@
 * The model file is accepted only if its SHA-256 equals the frozen hash
   (``FROZEN_MODEL_SHA256``); otherwise ``ModelHashMismatch`` is raised. A
   missing file raises :class:`ModelUnavailable` with restore instructions.
+* Only if the file is missing **and** a download was asked for (Streamlit
+  Community Cloud, Phase 5F; see ``model_download.py``), it is first fetched
+  from the ``phase4-freeze`` release and verified. An existing file is never
+  replaced, and nothing is downloaded by default.
 * :func:`build_ml_agent` creates the agent exactly as the Phase 4 evaluation
   did (``make_ml_ev_agent``: name, sample counts, coverage table), but reuses a
   model loaded once. The model is never changed by play, so one loaded copy
@@ -21,6 +25,7 @@ from hybridpoker.dataset_generation import warm_preflop_cache
 from hybridpoker.opponent_predictor import PHASE4_MODEL_PATH
 from hybridpoker.range_equity import PREFLOP_RANK_SAMPLES
 from hybridpoker.state_coverage import COVERAGE_PATH, load_coverage
+from hybridpoker_demo import model_download
 
 ML_AGENT_NAME = "ev_ml"
 REPO_MARKER = Path("data/manifests/phase4_eval_manifest.json")
@@ -44,8 +49,18 @@ def model_path(root: Path | None = None) -> Path:
 
 
 def load_frozen_ml_model(root: Path | None = None) -> MLResponseModel:
-    """Load Random Forest B #22 after checking its SHA-256 against the frozen hash."""
+    """Load Random Forest B #22 after checking its SHA-256 against the frozen hash.
+
+    If the file is missing and a download was asked for, it is downloaded and
+    verified first; a failed download raises :class:`ModelUnavailable` (and
+    nothing is deserialized). The loader checks the hash again before loading.
+    """
     path = model_path(root)
+    if not path.is_file() and model_download.download_requested():
+        try:
+            model_download.download_model(path)
+        except model_download.ModelDownloadFailed as error:
+            raise ModelUnavailable(f"The frozen model {path} is missing and could not be downloaded.") from error
     if not path.is_file():
         raise ModelUnavailable(f"The frozen model {path} is missing. Restore it with:\n    {RESTORE_HINT}")
     return MLResponseModel.load(path, FROZEN_MODEL_SHA256)
