@@ -1,0 +1,13 @@
+{
+  "name": "hybridpoker-browser-validation",
+  "private": true,
+  "description": "Phase 5F browser validation of the HybridPoker demo (decision parity, hidden cards, timings). Not used by the app or its tests.",
+  "license": "UNLICENSED",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "validate": "node validate.js"
+  },
+  "dependencies": {
+    "playwright": "1.63.0"
+  }
+}
