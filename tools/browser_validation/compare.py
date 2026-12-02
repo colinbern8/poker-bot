@@ -36,7 +36,7 @@ def timing(label: str, run: dict) -> None:
     print(f"  click-to-next-state (browser): n={len(clicks)}, median {statistics.median(clicks):.0f} ms, "
           f"p95 {percentile(clicks, 0.95):.0f} ms, max {max(clicks):.0f} ms")
     print(f"  first page ready: {', '.join(f'{r['ready_seconds']:.1f}' for r in results)} s; "
-          f"server timings: {sorted({r['server_timings'] for r in results})}")
+          f"server timings: {sorted({str(r['server_timings']) for r in results})}")
 
 
 def main() -> int:

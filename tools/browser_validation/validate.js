@@ -94,9 +94,11 @@ async function scenario(browser, seed) {
   await page.goto(url, { timeout: 900000 });
   const f = await appFrame(page);
   await f.getByRole('button', { name: /Start new match/ }).waitFor({ timeout: 900000 });
+  const sidebar = f.locator('[data-testid="stSidebar"]');
+  await sidebar.getByText(/Model load .* warm-up/).waitFor({ timeout: 60000 }).catch(() => {});  // drawn after the button
   const record = {
     seed, ready_seconds: (Date.now() - t0) / 1000,
-    server_timings: (await f.locator('[data-testid="stSidebar"]').innerText()).match(/Model load.*$/m)?.[0] ?? null,
+    server_timings: (await sidebar.innerText()).match(/Model load.*$/m)?.[0] ?? null,
     hands: [], hidden_card_checks: 0, hidden_card_violations: [], round_trip_ms: [], ai_decision_seconds: [],
   };
   await f.getByText('Rehearsal seed', { exact: true }).click();
