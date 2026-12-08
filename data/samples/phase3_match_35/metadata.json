@@ -1,0 +1,71 @@
+{
+  "schema_version": 2,
+  "created_utc": "2026-12-08T21:32:09+00:00",
+  "match_id": "m3521712fee395584",
+  "seed": 2729776935229612125,
+  "deal_count": 60,
+  "seat_swap": true,
+  "hand_count": 120,
+  "game": {
+    "variant": "heads-up no-limit texas hold'em",
+    "small_blind": 1,
+    "big_blind": 2,
+    "starting_stack": 200,
+    "antes": 0,
+    "rake": 0,
+    "stacks_reset_each_hand": true
+  },
+  "agents": {
+    "hero": {
+      "class": "StyleAgent",
+      "name": "solid_v1",
+      "looseness": 0.501,
+      "aggression": 0.597,
+      "bluff_rate": 0.09,
+      "equity_samples": 200
+    },
+    "villain": {
+      "class": "StyleAgent",
+      "name": "nit",
+      "looseness": 0.1,
+      "aggression": 0.3,
+      "bluff_rate": 0.0,
+      "equity_samples": 200
+    }
+  },
+  "results": {
+    "hero_bb_per_100": -2.0833333333333335,
+    "standard_error": 96.69739125497591,
+    "ci_low": -191.60673759206446,
+    "ci_high": 187.44007092539778,
+    "confidence": 0.95,
+    "ci_unit": "deal pair",
+    "unit_count": 60
+  },
+  "column_groups": {
+    "id_": "Row identifiers; not features.",
+    "obs_": "Observable decision features: public information at decision time.",
+    "act_": "Action taken: abstract category and actual chip amounts (target).",
+    "hidden_": "Private hole cards and agent internals; never model inputs.",
+    "label_": "True identity of the acting agent; evaluation only.",
+    "out_": "Hand results known only afterwards (future information); never model inputs."
+  },
+  "versions": {
+    "hybridpoker": "0.0.1",
+    "pokerkit": "0.7.7",
+    "python": "3.12.3",
+    "git_commit": "c8f81dee2d2fc7ab1d5d08c7f6250c2583be776d"
+  },
+  "extra": {
+    "manifest_name": "phase3",
+    "manifest_hash": "bde45493a95a8cb66576b006005dfed72593965879262533594687136dabe233",
+    "match_number": 35,
+    "split": "train",
+    "scored_role": "both",
+    "timing": {
+      "seconds": 32.68846157500002,
+      "decisions": 747,
+      "hands": 120
+    }
+  }
+}
